@@ -1,4 +1,7 @@
-# adding network analysis, multi-subfield filtering, somewhat legacy but fast and memory-efficient pipeline for on the fly clustering (MiniBatchKMeans+TruncadedSVD) and keyword extraction
+# 🚀adding BCG-style matrix growth-impact stAlexSmartER.py
+# analogy to cash cows, stars, question marks and dogs - more like impact cows?
+
+# # adding network analysis, multi-subfield filtering, somewhat legacy but fast and memory-efficient pipeline for on the fly clustering (MiniBatchKMeans+TruncadedSVD) and keyword extraction
 
 # derived from stSearchDashOpenAlex_PinaColada_subfield_multiselect.py
 # which was stSearchDashOpenAlex_ouzo_enrichment_bubble.py complemented with the edits to handle field loading errors from the version edited directly in GitHub downloaded as sandbox4OpenAlex_github9Jul2026.py
@@ -455,6 +458,146 @@ def add_citations_by_year_columns(df: pd.DataFrame, years: List[int], src_col: s
 
     return out
 
+########## BCG-Style Quadrant Chart ######
+#### Strategic portforlio matrix ####
+
+
+
+def build_bcg_portfolio_chart(
+    df: pd.DataFrame,
+    group_col: str = "PrimaryTopic",
+    impact_mode: str = "Global FWCI",
+    growth_metric: str = "CAGR",              # "CAGR", "ShareSlope", or "CountSlope"
+    start_year: Optional[int] = None,
+    end_year: Optional[int] = None,
+    smoothing: float = 1.0,
+    min_papers: int = 5,
+    top_n: int = 35,
+):
+    work = df.copy()
+    work["PublicationYear"] = pd.to_numeric(work["PublicationYear"], errors="coerce")
+    work = work.dropna(subset=["PublicationYear"])
+    work["PublicationYear"] = work["PublicationYear"].astype(int)
+
+    if start_year is not None:
+        work = work[work["PublicationYear"] >= int(start_year)]
+    if end_year is not None:
+        work = work[work["PublicationYear"] <= int(end_year)]
+
+    if work.empty or group_col not in work.columns:
+        return None, pd.DataFrame()
+
+    # 1. Dataset-relative normalized citations (paper citations / cohort year mean)
+    year_means = work.groupby("PublicationYear")["CitedByCount"].transform("mean").replace(0, np.nan)
+    work["RelCitations"] = work["CitedByCount"] / year_means
+
+    years = sorted(work["PublicationYear"].unique())
+    y0, y1 = (years[0], years[-1]) if years else (0, 0)
+    span = max(y1 - y0, 1)
+    total_by_year = work.groupby("PublicationYear").size().reindex(years, fill_value=0)
+
+    records = []
+    for topic, grp in work.groupby(group_col):
+        n = len(grp)
+        if not topic or n < min_papers:
+            continue
+
+        counts = grp.groupby("PublicationYear").size().reindex(years, fill_value=0).values
+        shares = np.where(total_by_year.values > 0, (counts / total_by_year.values) * 100.0, 0.0)
+
+        n_start = int(counts[0]) if len(counts) else 0
+        n_end = int(counts[-1]) if len(counts) else 0
+        cagr = ((n_end + float(smoothing)) / (n_start + float(smoothing))) ** (1.0 / span) - 1.0
+
+        if len(years) >= 2:
+            count_slope = float(np.polyfit(np.arange(len(years)), counts, 1)[0])
+            share_slope = float(np.polyfit(np.arange(len(years)), shares, 1)[0])
+        else:
+            count_slope, share_slope = 0.0, 0.0
+
+        mean_fwci = float(grp["FWCI"].dropna().mean()) if "FWCI" in grp and grp["FWCI"].notna().any() else np.nan
+        mean_rel = float(grp["RelCitations"].dropna().mean()) if grp["RelCitations"].notna().any() else np.nan
+        top10_rate = float(grp["IsTop10Pct"].mean() * 100) if "IsTop10Pct" in grp else np.nan
+
+        records.append({
+            "Topic": topic,
+            "Papers": n,
+            "N_start": n_start,
+            "N_end": n_end,
+            "CAGR": round(cagr, 4),
+            "ShareSlope": round(share_slope, 3),
+            "CountSlope": round(count_slope, 3),
+            "MeanFWCI": round(mean_fwci, 2) if pd.notna(mean_fwci) else np.nan,
+            "DatasetRelImpact": round(mean_rel, 2) if pd.notna(mean_rel) else np.nan,
+            "Top10PctShare": round(top10_rate, 1) if pd.notna(top10_rate) else np.nan,
+        })
+
+    res = pd.DataFrame(records)
+    if res.empty:
+        return None, res
+
+    y_col = "MeanFWCI" if impact_mode == "Global FWCI" else "DatasetRelImpact"
+    y_label = "Mean Global FWCI (1.0 = World Subfield Avg)" if impact_mode == "Global FWCI" else "Dataset-Relative Impact (1.0 = Cohort Avg)"
+
+    x_labels = {
+        "CAGR": f"CAGR ({y0}–{y1})",
+        "ShareSlope": f"Share Growth (% pts / yr, {y0}–{y1})",
+        "CountSlope": f"Volume Slope (papers / yr, {y0}–{y1})",
+    }
+    x_label = x_labels.get(growth_metric, growth_metric)
+
+    res = res.dropna(subset=[y_col]).sort_values("Papers", ascending=False).head(top_n)
+
+    # 0.0 is the true zero-growth threshold for CAGR, ShareSlope, and CountSlope
+    x_mid = 0.0
+    y_mid = 1.0
+
+    fig = px.scatter(
+        res,
+        x=growth_metric,
+        y=y_col,
+        size="Papers",
+        color=y_col,
+        hover_name="Topic",
+        text="Topic",
+        size_max=48,
+        color_continuous_scale="Tealrose",
+        hover_data={
+            "Papers": True,
+            "N_start": True,
+            "N_end": True,
+            "CAGR": ":.1%",
+            "ShareSlope": ":.2f",
+            "CountSlope": ":.2f",
+            "MeanFWCI": ":.2f",
+            "DatasetRelImpact": ":.2f",
+            "Top10PctShare": ":.1f",
+            "Topic": False,
+        },
+        labels={growth_metric: x_label, y_col: y_label},
+        title=f"Strategic Matrix ({group_col} | {y0}–{y1} | {impact_mode})",
+    )
+
+    if growth_metric == "CAGR":
+        fig.update_xaxes(tickformat=".0%")
+
+    fig.update_traces(textposition="top center", textfont=dict(size=10))
+    fig.add_vline(x=x_mid, line_dash="dash", line_color="gray", opacity=0.6)
+    fig.add_hline(y=y_mid, line_dash="dash", line_color="gray", opacity=0.6)
+
+    x_min, x_max = min(res[growth_metric].min(), x_mid), max(res[growth_metric].max(), x_mid)
+    y_min, y_max = min(res[y_col].min(), y_mid), max(res[y_col].max(), y_mid)
+    annotations = [
+        dict(x=x_max, y=y_max, text="<b>STARS</b><br>(High Growth + High Impact)", showarrow=False, xanchor="right", yanchor="top", font=dict(color="green", size=11)),
+        dict(x=x_min, y=y_max, text="<b>IMPACT PILLARS</b><br><b>(analogy to CASH COWS in financials)</b><br>(Declining Share + High Impact)", showarrow=False, xanchor="left", yanchor="top", font=dict(color="steelblue", size=11)),
+        dict(x=x_max, y=y_min, text="<b>EMERGING / QUESTION MARKS</b><br>(High Growth + Lower Impact)", showarrow=False, xanchor="right", yanchor="bottom", font=dict(color="darkorange", size=11)),
+        dict(x=x_min, y=y_min, text="<b>MATURE / NICHE</b><br>(Declining Share + Lower Impact)", showarrow=False, xanchor="left", yanchor="bottom", font=dict(color="gray", size=11)),
+    ]
+    fig.update_layout(annotations=annotations, height=640, showlegend=False)
+    return fig, res
+
+
+
 
 def compute_topic_growth_table(
     df: pd.DataFrame,
@@ -814,7 +957,10 @@ def build_works_params(
             "cited_by_count",
             "counts_by_year",
             "referenced_works_count",
+            "fwci",                            # ✅ NEW
+            "citation_normalized_percentile",  # ✅ NEW
         ]),
+
     }
 
     if include_xpac:
@@ -959,7 +1105,7 @@ def fetch_works(
             corresponding_country_codes = sorted(set(corresponding_country_codes))
 
            
-
+            cnp = w.get("citation_normalized_percentile") or {}  # ✅ NEW
 
 
             row = {
@@ -975,6 +1121,9 @@ def fetch_works(
                 "JournalSourceID": safe_get_source_id_from_primary_location(w),
                 "WorkType": w.get("type"),
                 "CitedByCount": w.get("cited_by_count"),
+                "FWCI": w.get("fwci"),  # ✅ NEW
+                "CitationPercentile": cnp.get("value") if isinstance(cnp, dict) else None,  # ✅ NEW
+                "IsTop10Pct": bool(cnp.get("is_in_top_10_percent", False)) if isinstance(cnp, dict) else False,  # ✅ NEW
                 "CountsByYear": w.get("counts_by_year") or [],
                 "ReferencedWorksCount": w.get("referenced_works_count"),
                 "OpenAlexID": w.get("id"),
@@ -1917,13 +2066,14 @@ if df is None or df.empty:
 
 
 # --- REFACTORED WORKSPACE NAVIGATION TABS ---
-tab_preview, tab_growth, tab_impact, tab_enrichment, tab_lexical, tab_mesh, tab_report, tab_chatgpt, tab_commissioning, tab_copilot, tab_download = st.tabs([
+tab_preview, tab_growth, tab_impact, tab_bcg, tab_enrichment, tab_lexical, tab_mesh, tab_report, tab_chatgpt, tab_commissioning, tab_copilot, tab_download = st.tabs([
     "📄 Loaded data",
-    "🟩 Treemap (Topics growth)",
-    "🟧 Treemap (Impact)",
-    "📊 Enrichment bubble",
-    "🧭 Lexical Mapping",      # 👈 NEW INTERACTIVE TAB 
-    "🕸️ Community Mesh",       # 👈 NEW INTERACTIVE TAB
+    "🌱 Topics growth",
+    "💥 Impact",
+    "🎯 'BCG-Style' Matrix",
+    "📊 Enrichment bubbles",
+    "🧭 Lexical Mapping (legacy)",      
+    "🕸️ Community Mesh",       
     "📋 Report",
     "🤖 ChatGPT",
     "🧠 Commissioning",
@@ -2184,6 +2334,82 @@ with tab_impact:
                 st.session_state.report_items.append({"chart_type": "impact_treemap", "title": f"Topic impact: {impact_mode}, {agg_mode}", "figure": fig.to_dict(), "table": impact_report_table.copy(), "parameters": impact_parameters})
                 st.success("Impact treemap added to the report.")
 
+with tab_bcg:
+    st.subheader("Strategic Topic/Portfolio Matrix ('BCG-style' Quadrants)")
+    st.caption("Bubble size = number of papers. X = growth metric over selected years. Y = field-normalized impact.")
+
+    ys_valid = pd.to_numeric(df["PublicationYear"], errors="coerce").dropna().astype(int)
+    y_min_bcg, y_max_bcg = (int(ys_valid.min()), int(ys_valid.max())) if not ys_valid.empty else (2023, 2025)
+    default_end_bcg = y_max_bcg - 1 if (y_max_bcg - y_min_bcg) >= 2 else y_max_bcg
+
+    group_options = [c for c in ["PrimaryTopic", "Subfield", "Field", "Domain", "JournalOrVenue"] if c in df.columns]
+    has_fwci = "FWCI" in df.columns and df["FWCI"].notna().any()
+    modes = ["Global FWCI", "Dataset-Relative"] if has_fwci else ["Dataset-Relative", "Global FWCI"]
+
+    r1c1, r1c2, r1c3, r1c4 = st.columns(4)
+    with r1c1:
+        bcg_group = st.selectbox("Group by", options=group_options, index=0, key="bcg_group")
+    with r1c2:
+        bcg_mode = st.selectbox("Impact normalization", options=modes, index=0, key="bcg_mode")
+    with r1c3:
+        bcg_growth = st.selectbox("Growth metric (X-axis)", options=["CAGR", "ShareSlope", "CountSlope"], index=0, key="bcg_growth")
+    with r1c4:
+        bcg_smooth = st.slider("CAGR smoothing", 0.0, 5.0, 1.0, 0.5, key="bcg_smooth")
+
+    r2c1, r2c2, r2c3, r2c4 = st.columns(4)
+    with r2c1:
+        bcg_start = st.number_input("Start year", min_value=1900, max_value=2100, value=y_min_bcg, step=1, key="bcg_start")
+    with r2c2:
+        bcg_end = st.number_input("End year", min_value=1900, max_value=2100, value=default_end_bcg, step=1, key="bcg_end")
+    with r2c3:
+        bcg_min_papers = st.number_input("Min papers", min_value=1, max_value=500, value=15, step=1, key="bcg_min")
+    with r2c4:
+        bcg_top_n = st.number_input("Max bubbles", min_value=5, max_value=100, value=35, step=5, key="bcg_topn")
+
+    fig_bcg, bcg_tbl = build_bcg_portfolio_chart(
+        df=df,
+        group_col=bcg_group,
+        impact_mode=bcg_mode,
+        growth_metric=bcg_growth,
+        start_year=int(bcg_start),
+        end_year=int(bcg_end),
+        smoothing=float(bcg_smooth),
+        min_papers=int(bcg_min_papers),
+        top_n=int(bcg_top_n),
+    )
+
+    if fig_bcg is None or bcg_tbl.empty:
+        st.info("Not enough data to plot the BCG matrix for the current filters.")
+    else:
+        st.plotly_chart(fig_bcg, use_container_width=True)
+
+        bcg_html = fig_bcg.to_html(include_plotlyjs="cdn", full_html=True)
+        st.download_button(
+            label="⬇ Download BCG matrix (HTML, interactive)",
+            data=bcg_html.encode("utf-8"),
+            file_name=f"bcg_{bcg_group}_{bcg_growth}_{int(bcg_start)}-{int(bcg_end)}.html",
+            mime="text/html",
+        )
+
+        st.dataframe(bcg_tbl, use_container_width=True)
+
+        if st.button("➕ Add to report", key="add_bcg_to_report"):
+            st.session_state.report_items.append({
+                "chart_type": "bcg_matrix",
+                "title": f"BCG Portfolio Matrix ({bcg_group} | {int(bcg_start)}–{int(bcg_end)} | {bcg_mode})",
+                "figure": fig_bcg.to_dict(),
+                "table": bcg_tbl.copy(),
+                "parameters": {
+                    "Group by": bcg_group,
+                    "Impact mode": bcg_mode,
+                    "Growth metric": bcg_growth,
+                    "Years": f"{int(bcg_start)}–{int(bcg_end)}",
+                    "Min papers": int(bcg_min_papers),
+                    "Max bubbles": int(bcg_top_n),
+                },
+            })
+            st.success("BCG Portfolio Matrix added to the report.")
+
 
 with tab_enrichment:
     st.subheader("Enrichment bubble chart")
@@ -2332,7 +2558,7 @@ with tab_enrichment:
 # ----------------------------------------------------
 with tab_lexical:
     st.subheader("⚡ Real-Time Editorial Topic Discovery Engine")
-    st.caption("Zero-dense-embedding matrix pipeline for rapid special issue tracking and lead commissioning.")
+    st.caption("Classic, legacy NLP methodology, inferior to LLM embeddings, but blazing fast. Surface-level semantic understnding relying on exact word overlaps and basic co-occurrence. Not context aware")
     
     num_clusters_c = st.slider("Number of Lexical Clusters", 3, 300, 6, key="plugin_num_clusters")
     
