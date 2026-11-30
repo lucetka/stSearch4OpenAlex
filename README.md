@@ -1,10 +1,9 @@
 # stAlexSmart — Bibliometric Intelligence & Portfolio Analytics for OpenAlex
-https://alexsmart.streamlit.app/
 
-**stAlexSmart** is an interactive Streamlit web application for querying, analyzing, and visualizing scholarly literature from [OpenAlex](https://openalex.org). Built for editors, researchers, and portfolio strategists, it combines flexible OpenAlex API querying with bibliometric growth modeling, BCG-style strategic portfolio matrices, semantic clustering, and AI-assisted topic synthesis.
+**stAlexSmart** is an interactive Streamlit web application for querying, analyzing, and visualizing scholarly literature from [OpenAlex](https://openalex.org). Built for editors, researchers, and portfolio strategists, it combines flexible OpenAlex API querying with bibliometric growth modeling, BCG-style strategic portfolio matrices, semantic clustering, AI-assisted topic synthesis and more. I continue to develop the app.
 
-> **Live App:** Update this link to your deployed `stAlexSmart.py` Streamlit URL (previously `https://streamlit.app`).
-
+> **Live App:** https://alexsmart.streamlit.app/
+> If it says it is sleeping, click the button to wake it up. If you see any errors such as 429, forbidden URLs and similar, please use your OpenAlex API key.
 ---
 
 ## Key Features
