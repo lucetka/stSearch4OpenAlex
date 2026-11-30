@@ -1,3 +1,51 @@
+# Global FWCI divides each paper's citations by the global average of its specific OpenAlex Topic.
+
+## FIXING THE OLD SLOPE MESSUP I RANDOMLY REMEMBERED TODAY
+# AND FIXING A FEW OTHER SMALL THINGS
+# 
+# 1. UpdatING SlopePerYear in compute_topic_growth_table() to use multi-year linear regression (np.polyfit / vectorized OLS)
+#  so it matches CountSlope in build_bcg_portfolio_chart() and my old original .ipynb where I used to color the cluster (Specter/umap/hdbscan)
+# treemaps by slope
+# 2. In build_bcg_portfolio_chart(), use years = list(range(y0, y1 + 1)) instead of sorted(work["PublicationYear"].unique())
+# so any missing calendar year in a sparse dataset isn't skipped on the X-axis.
+# 3. Updating  the BCG Y-axis label from "Mean Global FWCI (1.0 = World Subfield Avg)" to "Mean Global FWCI (1.0 = World Topic/Year Avg)"
+#  so it accurately reflects OpenAlex's definition.
+
+################## vectorized OLS calc gives the same results like np.polyfit but is faster
+#import numpy as np
+
+#years = np.array([2021, 2022, 2023, 2024])
+#counts = np.array([10, 14, 13, 22])
+
+## Method 1: Your .ipynb np.polyfit
+#slope_polyfit = np.polyfit(years, counts, 1)[0]
+
+## Method 2: Vectorized OLS formula
+#x = np.arange(len(years), dtype=float)
+#slope_ols = ((x - x.mean()) * (counts - counts.mean())).sum() / ((x - x.mean()) ** 2).sum()
+
+#print(slope_polyfit)  # 3.500000000000001
+#print(slope_ols)      # 3.5
+################## R2
+        #x = np.arange(len(year_list), dtype=float)
+        #x_diff = x - x.mean()
+        #y_vals = piv.values.astype(float)
+        #y_diff = y_vals - y_vals.mean(axis=1, keepdims=True)
+
+        #ss_x = (x_diff ** 2).sum()
+        #ss_y = (y_diff ** 2).sum(axis=1)
+        #ss_xy = (x_diff * y_diff).sum(axis=1)
+
+        #out["SlopePerYear"] = ss_xy / ss_x
+        #out["R2"] = np.where(ss_y > 0, (ss_xy ** 2) / (ss_x * ss_y), 0.0)
+
+# further changes implemented Monday 30Nov26 after the BCG addition on Sunday:
+# **`build_works_params()`**: Added optional `page: Optional[int] = None` parameter and made `cursor` optional (`Optional[str]`), setting either `params["cursor"]` or `params["page"]`.
+# **`fetch_works()`**:
+#   * Checks `use_cursor = bool(api_key and api_key.strip())`.
+#   * Sets `per_page = 100` (OpenAlex's standard page size) and `effective_n_rows = n_rows if use_cursor else min(n_rows, 10000)`.
+#   * Increments `page += 1` when `not use_cursor` and uses `cursor` when `use_cursor` is `True`.
+#   * Everything inside `for w in results:` (countries, corresponding author countries, `FWCI`, `CitationPercentile`, `CountsByYear`, `PrimaryTopicID`, `SPECTER2`, etc.) is untouched.
 # 🚀adding BCG-style matrix growth-impact stAlexSmartER.py
 # analogy to cash cows, stars, question marks and dogs - more like impact cows?
 
@@ -19,8 +67,7 @@
 ## taxonomy -- > upgrading etc, add kw
 ## ############################################################################
 
-# This _negroni is simply copied stSearchDashOpenAlex_martini_with_olive_deployed_Copilot.py
-# 
+
 # Ask copilot (>> "🤖🚧Adding COPILOT to OpenAlex app") for my todos and bookmarks and my genius idea (instead of target journal, v.v.)
 ## also yaml --> dynamic prompt
 
@@ -28,10 +75,6 @@
 ## add possibility to generate keywords
 ### add "my" heatmaps based on LuckeyWords
 ### add other grouping options such as clustering to the commissioning/copilot tabs, incl numeric cit>threshold etc
-
-# I changed 
-# BATCH = 500 --> BATCH = 200
-# I set specter max rows to embed to 6000 from 5000 while doing the Adv Sci test
 
 # note about COUNTRIES
 # Because OpenAlex only returns up to the first 100 authorships in the work object, the “all authors from selected countries” mode
@@ -49,28 +92,6 @@
 
 #I need to add slicing by journal and the “other topics” and best also by any column –> to be now able to go to commissioning tab and filter out “Nature Cell etc”
 
-# copied _gin and renamed to _iceberg for including Primary Topic filtering manually as Copilot keeps screwing up
-# _gin is renamed stSearchDashOpenAlex_fernet_journalsAccum_v4_nostop - Copy.py
-# in _fernet I added proper multiselect for journals - even though it's not very intuitive. I shall improve it.
-# Then the disappearing button was patched --> _gin
-
-# I had a version mess. This version is _dornfelder_SPECTER2 from 5pm 13-May-26 "merged" into stSearchDashOpenAlex_espresso_patched_v2.py
-# saved earlier that day but actually more "advanced" - by mistake the whole SPECTER2 code was chucked instead of just GUI disabled
-# so now it was added back into "espresso". Also further missing parts were added back
-# 
-# This version was "merged" by Copilot from the two version and was named stSearchDashOpenAlex_espresso_merged_with_SPECTER2_disabled_plus_TopicID.py
-# I copied and renamed this to _espresso_macchiato.py
-
-# # in the meantime I had given Copilot the _dornfelder_SPECTER2 version to start implementing chatGPT based on my old (2024) Jupyter notebooks working with NatComm
-## so that branch is a "cul-de-sac" and I'm going to re-do this (better hopefully, becuase the implementaion in the _dornfelder_specter2 was anyways a bit dumb
-
-# Goals (What Copilot remembers per Lucie):
-# Known issue: some journals such as BBA series or Analytical Biochemistry retrieve dramatically fewer records than from WoS or the OpenAlex web interface; under investigation
-# Known issue: sometimes Meeting Abstracts are wrongly classified as Articles --> here on the other hand results are blown up with "wrong" results; for now,
-# I recommend checking the expected number of records and cleaning downloaded results in excel if necessary. The Meeting Abstracts all started with the word Abstract in the title,
-# so for my dataset from J Biological Chemistry I was able to simply chuck them in Excel but filtering for the word Abstract in the title et voila the number of records matches WoS
-
-# SPECTER2 toggle is present but DISABLED for now (deployment safety).
 
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -115,20 +136,26 @@ if "user_credits" not in st.session_state:
 # ----------------------------
 # Cached taxonomy: Subfields
 # ----------------------------
+
+# Replaced cursor = "*" with page = 1 and per_page = 100 (which will make 3 quick calls: 100 + 100 + 52 = 252 subfields, no API key required).
+# Replaced the next_cursor check at the bottom of the loop with if len(results) < per_page: break and page += 1.
+
 @st.cache_data(show_spinner=False, ttl=24 * 3600)
 def fetch_all_subfields(api_key: str = "", mailto: str = "") -> pd.DataFrame:
     """Fetch all OpenAlex subfields (3rd level taxonomy) into a DataFrame.
 
     Cached for 24h to avoid repeated calls.
+    Uses standard page-number pagination so it works without an API key.
     """
     session = requests.Session()
     rows: List[Dict[str, Any]] = []
 
-    cursor = "*"
+    page = 1
+    per_page = 100
     while True:
         params: Dict[str, Any] = {
-            "per_page": 200,
-            "cursor": cursor,
+            "page": page,
+            "per_page": per_page,
             "select": ",".join(["id", "display_name", "field", "domain"]),
         }
         if api_key:
@@ -150,6 +177,7 @@ def fetch_all_subfields(api_key: str = "", mailto: str = "") -> pd.DataFrame:
             st.write("SUBFIELDS STATUS:", r.status_code)
             st.write(r.text[:2000])
             r.raise_for_status()
+
         data = r.json()
         results = data.get("results", [])
         if not results:
@@ -168,9 +196,9 @@ def fetch_all_subfields(api_key: str = "", mailto: str = "") -> pd.DataFrame:
                 "domain": domain.get("display_name") or "",
             })
 
-        cursor = (data.get("meta") or {}).get("next_cursor")
-        if not cursor:
+        if len(results) < per_page:
             break
+        page += 1
 
     df = pd.DataFrame(rows)
     if df.empty:
@@ -179,6 +207,7 @@ def fetch_all_subfields(api_key: str = "", mailto: str = "") -> pd.DataFrame:
     df["label"] = df.apply(lambda r: f"{r['subfield']}  —  {r['field']} / {r['domain']}".strip(), axis=1)
     df = df.sort_values(["domain", "field", "subfield"], kind="stable").reset_index(drop=True)
     return df
+
 
 
 # ----------------------------
@@ -461,8 +490,6 @@ def add_citations_by_year_columns(df: pd.DataFrame, years: List[int], src_col: s
 ########## BCG-Style Quadrant Chart ######
 #### Strategic portforlio matrix ####
 
-
-
 def build_bcg_portfolio_chart(
     df: pd.DataFrame,
     group_col: str = "PrimaryTopic",
@@ -491,8 +518,9 @@ def build_bcg_portfolio_chart(
     year_means = work.groupby("PublicationYear")["CitedByCount"].transform("mean").replace(0, np.nan)
     work["RelCitations"] = work["CitedByCount"] / year_means
 
-    years = sorted(work["PublicationYear"].unique())
-    y0, y1 = (years[0], years[-1]) if years else (0, 0)
+    y0 = int(start_year) if start_year is not None else int(work["PublicationYear"].min())
+    y1 = int(end_year) if end_year is not None else int(work["PublicationYear"].max())
+    years = list(range(y0, y1 + 1)) if y1 >= y0 else [y0]
     span = max(y1 - y0, 1)
     total_by_year = work.groupby("PublicationYear").size().reindex(years, fill_value=0)
 
@@ -537,7 +565,7 @@ def build_bcg_portfolio_chart(
         return None, res
 
     y_col = "MeanFWCI" if impact_mode == "Global FWCI" else "DatasetRelImpact"
-    y_label = "Mean Global FWCI (1.0 = World Subfield Avg)" if impact_mode == "Global FWCI" else "Dataset-Relative Impact (1.0 = Cohort Avg)"
+    y_label = "Mean Global FWCI (1.0 = World Topic/Year Avg)" if impact_mode == "Global FWCI" else "Dataset-Relative Impact (1.0 = Cohort Avg)"
 
     x_labels = {
         "CAGR": f"CAGR ({y0}–{y1})",
@@ -597,8 +625,6 @@ def build_bcg_portfolio_chart(
     return fig, res
 
 
-
-
 def compute_topic_growth_table(
     df: pd.DataFrame,
     topic_col: str = "PrimaryTopic",
@@ -631,7 +657,24 @@ def compute_topic_growth_table(
     years = max(int(end_year) - int(start_year), 1)
     out["Delta"] = out["N_end"] - out["N_start"]
     out["CAGR"] = ((out["N_end"] + float(smoothing)) / (out["N_start"] + float(smoothing))) ** (1 / years) - 1
-    out["SlopePerYear"] = out["Delta"] / years
+
+    # Multi-year OLS slope across all years in [start_year, end_year] (matches np.polyfit(..., 1)[0])
+    year_list = list(range(int(start_year), int(end_year) + 1))
+    if len(year_list) >= 2 and not out.empty:
+        d_win = d[d[year_col].isin(year_list)]
+        piv = (
+            d_win.groupby([topic_col, year_col])
+            .size()
+            .unstack(fill_value=0)
+            .reindex(index=out.index, columns=year_list, fill_value=0)
+        )
+        x = np.arange(len(year_list), dtype=float)
+        x_mean = x.mean()
+        y_vals = piv.values.astype(float)
+        y_mean = y_vals.mean(axis=1, keepdims=True)
+        out["SlopePerYear"] = ((x - x_mean) * (y_vals - y_mean)).sum(axis=1) / ((x - x_mean) ** 2).sum()
+    else:
+        out["SlopePerYear"] = 0.0
 
     out = out.reset_index().rename(columns={topic_col: "Topic"})
     return out
@@ -873,7 +916,7 @@ def make_openalex_enrichment_bubble_fig(
 # ----------------------------
 
 def build_works_params(
-    cursor: str,
+    cursor: Optional[str],
     keyword_query: str,
     year_from: Optional[int],
     year_to: Optional[int],
@@ -882,21 +925,19 @@ def build_works_params(
     per_page: int,
     source_ids: Optional[List[str]] = None,
     subfield_ids: Optional[List[str]] = None,
-    #primary_topic_id: Optional[str] = None,  # ✅ NEW in _iceberg
     primary_topic_ids: Optional[List[str]] = None,
     work_types: Optional[List[str]] = None,
     countries: Optional[List[str]] = None,
-    #country_mode: str = "Any author (default)",
     require_abstract: bool = True,
     require_doi: bool = True,
     include_xpac: bool = True,
+    page: Optional[int] = None,
 ) -> Dict[str, Any]:
     filters: List[str] = []
     if require_doi:
         filters.append("has_doi:true")
     if require_abstract:
         filters.append("has_abstract:true")
-    
     
     # publication_year filtering (GUI-consistent)
     if year_from is not None and year_to is not None:
@@ -915,23 +956,14 @@ def build_works_params(
     if work_types:
         filters.append(f"type:{'|'.join(work_types)}")
 
-    # --- Country (first author / affiliation workaround) ---
-    # --- Country (API-level only for default mode) ---
-    #if countries and country_mode == "Any author (default)":
-    #    filters.append(f"authorships.institutions.country_code:{'|'.join(countries)}")
+    # --- Country ---
     if countries:
         filters.append(f"authorships.institutions.country_code:{'|'.join(countries)}")
-        
-
 
     if subfield_ids:
         joined_subfields = "|".join([sid for sid in subfield_ids if sid])
         if joined_subfields:
-            #filters.append(f"primary_topic.subfield.id:{joined_subfields}")
             filters.append(f"topics.subfield.id:{joined_subfields}")
-
-    #if primary_topic_id:
-    #    filters.append(f"primary_topic.id:{primary_topic_id}")   # ✅ NEW in _iceberg
 
     if primary_topic_ids:
         joined = "|".join(primary_topic_ids)
@@ -940,7 +972,6 @@ def build_works_params(
     params: Dict[str, Any] = {
         "filter": ",".join(filters),
         "per_page": per_page,
-        "cursor": cursor,
         "select": ",".join([
             "id",
             "doi",
@@ -957,11 +988,15 @@ def build_works_params(
             "cited_by_count",
             "counts_by_year",
             "referenced_works_count",
-            "fwci",                            # ✅ NEW
-            "citation_normalized_percentile",  # ✅ NEW
+            "fwci",
+            "citation_normalized_percentile",
         ]),
-
     }
+
+    if cursor is not None:
+        params["cursor"] = cursor
+    elif page is not None:
+        params["page"] = page
 
     if include_xpac:
         params["include_xpac"] = "true"
@@ -990,7 +1025,6 @@ def fetch_works(
     primary_topic_ids: Optional[List[str]] = None,
     work_types: Optional[List[str]] = None,
     countries: Optional[List[str]] = None,
-    #country_mode: str = "Any author (default)",
     require_abstract: bool = True,
     require_doi: bool = True,
     include_xpac: bool = True,
@@ -1004,36 +1038,40 @@ def fetch_works(
     session = requests.Session()
     headers = {"User-Agent": "streamlit-openalex-search/espresso-v2"}
 
-    cursor = "*"
+    use_cursor = bool(api_key and api_key.strip())
+    cursor: Optional[str] = "*" if use_cursor else None
+    page: int = 1
+    per_page: int = 100
+
+    # Without an API key, OpenAlex basic paging is capped at 10,000 results
+    effective_n_rows = n_rows if use_cursor else min(n_rows, 10000)
+
     collected = 0
     page_count = 0
     rows: List[Dict[str, Any]] = []
 
-    while collected < n_rows:
+    while collected < effective_n_rows:
         params = build_works_params(
-            cursor=cursor,
+            cursor=cursor if use_cursor else None,
+            page=None if use_cursor else page,
             keyword_query=keyword_query,
             year_from=year_from,
             year_to=year_to,
             api_key=api_key,
             mailto=mailto,
-            per_page=200,
+            per_page=per_page,
             source_ids=source_ids,
             subfield_ids=subfield_ids,
-            #primary_topic_id=primary_topic_id,
             primary_topic_ids=primary_topic_ids,
-
             work_types=work_types,
-            #country_mode=country_mode,
             countries=countries,
-
             require_abstract=require_abstract,
             require_doi=require_doi,
             include_xpac=include_xpac,
         )
 
         r = session.get(WORKS_URL, params=params, headers=headers, timeout=60)
-            # --- CREDIT TRACKING ---
+        # --- CREDIT TRACKING ---
         try:
             used = int(r.headers.get("X-RateLimit-Credits-Used", 0))
             st.session_state["user_credits"] += used
@@ -1044,11 +1082,12 @@ def fetch_works(
         data = r.json()
 
         results = data.get("results", [])
-        cursor = (data.get("meta") or {}).get("next_cursor")
+        if use_cursor:
+            cursor = (data.get("meta") or {}).get("next_cursor")
         page_count += 1
 
         if status_cb:
-            status_cb(f"Fetched page {page_count} | collected {collected}/{n_rows}")
+            status_cb(f"Fetched page {page_count} | collected {collected}/{effective_n_rows}")
 
         if not results:
             break
@@ -1065,16 +1104,12 @@ def fetch_works(
             if require_abstract and not abstract:
                 continue
 
-
             keywords = [
                 kw.get("display_name", "").strip().lower()
                 for kw in (w.get("keywords") or [])
                 if kw.get("display_name")
             ]
 
-            country_codes = []
-
-            
             country_codes = []
             for auth in (w.get("authorships") or []):
                 for inst in (auth.get("institutions") or []):
@@ -1104,9 +1139,7 @@ def fetch_works(
             all_author_country_codes = sorted(set(all_author_country_codes))
             corresponding_country_codes = sorted(set(corresponding_country_codes))
 
-           
-            cnp = w.get("citation_normalized_percentile") or {}  # ✅ NEW
-
+            cnp = w.get("citation_normalized_percentile") or {}
 
             row = {
                 "DOI": doi,
@@ -1121,9 +1154,9 @@ def fetch_works(
                 "JournalSourceID": safe_get_source_id_from_primary_location(w),
                 "WorkType": w.get("type"),
                 "CitedByCount": w.get("cited_by_count"),
-                "FWCI": w.get("fwci"),  # ✅ NEW
-                "CitationPercentile": cnp.get("value") if isinstance(cnp, dict) else None,  # ✅ NEW
-                "IsTop10Pct": bool(cnp.get("is_in_top_10_percent", False)) if isinstance(cnp, dict) else False,  # ✅ NEW
+                "FWCI": w.get("fwci"),
+                "CitationPercentile": cnp.get("value") if isinstance(cnp, dict) else None,
+                "IsTop10Pct": bool(cnp.get("is_in_top_10_percent", False)) if isinstance(cnp, dict) else False,
                 "CountsByYear": w.get("counts_by_year") or [],
                 "ReferencedWorksCount": w.get("referenced_works_count"),
                 "OpenAlexID": w.get("id"),
@@ -1133,7 +1166,7 @@ def fetch_works(
             pt = w.get("primary_topic") or {}
             if isinstance(pt, dict):
                 row["PrimaryTopic"] = pt.get("display_name", "")
-                row["PrimaryTopicID"] = (pt.get("id", "") or "").rsplit("/", 1)[-1]  # Txxxx
+                row["PrimaryTopicID"] = (pt.get("id", "") or "").rsplit("/", 1)[-1]
                 sf = pt.get("subfield") or {}
                 fld = pt.get("field") or {}
                 dom = pt.get("domain") or {}
@@ -1146,32 +1179,34 @@ def fetch_works(
                 row["Field"] = ""
                 row["Domain"] = ""
 
-
             # Add Top-N topic tags (from OpenAlex work["topics"]) for CSV-friendly export
             row.update(topics_to_strings(w, top_n=5))
             rows.append(row)
             collected += 1
-            if collected >= n_rows:
+            if collected >= effective_n_rows:
                 break
 
         if progress_cb:
-            progress_cb(min(collected / n_rows, 1.0))
+            progress_cb(min(collected / effective_n_rows, 1.0))
 
-        if not cursor:
-            break
+        if use_cursor:
+            if not cursor:
+                break
+        else:
+            if len(results) < per_page:
+                break
+            page += 1
 
         time.sleep(sleep_s)
 
     df_out = pd.DataFrame(rows)
-    
-    
-
 
     # Optional: attach SPECTER2 embeddings (currently disabled in UI)
     if fetch_specter2:
         try:
             if status_cb:
                 status_cb(f"Fetching SPECTER2 embeddings for up to {max_embed_rows} rows…")
+
             df_out = attach_specter2_to_df(df_out, s2_api_key=s2_api_key, max_rows=max_embed_rows, sleep_s=s2_sleep_s)
         except Exception as e:
             if status_cb:
@@ -2381,6 +2416,60 @@ with tab_bcg:
     if fig_bcg is None or bcg_tbl.empty:
         st.info("Not enough data to plot the BCG matrix for the current filters.")
     else:
+        with st.expander("ℹ️ Guide: How to interpret the BCG Matrix metrics, FWCI & Grouping", expanded=False):
+            st.markdown(
+                """
+### 1. The Four Quadrants
+* **STARS (Top-Right — High Growth + High Impact):** Rapidly expanding areas attracting above-average citations.
+* **IMPACT PILLARS / Cash Cows (Top-Left — Low/Negative Growth + High Impact):** Mature or consolidating areas with high citation influence.
+* **EMERGING / Question Marks (Bottom-Right — High Growth + Lower Impact):** Fast-growing areas whose citation impact is below the `1.0` benchmark (or still accumulating).
+* **MATURE / NICHE (Bottom-Left — Low/Negative Growth + Lower Impact):** Slower-growing or declining areas with below-average citation impact.
+
+---
+
+### 2. X-Axis: Growth Metrics (`0.0` = Flat / No Growth)
+* **CAGR (Compound Annual Growth Rate):** Smoothed annualized percentage growth from `Start year` to `End year`:
+  $$\\text{CAGR} = \\left(\\frac{N_{\\text{end}} + s}{N_{\\text{start}} + s}\\right)^{\\frac{1}{\\text{years}}} - 1$$
+  *(Additive smoothing $s$ prevents division-by-zero when a topic starts at 0 papers. Good for comparing small and large groups on a relative % scale.)*
+* **ShareSlope (% pts / year):** Linear trend (OLS slope) of the group's **percentage share** of all papers in your dataset per year. Shows whether a group is *gaining or losing share* relative to the rest of your dataset.
+* **CountSlope (papers / year):** Linear trend (OLS slope) of the **raw annual paper count** across all years in `[Start year, End year]`. Favors larger groups with high absolute volume gains.
+
+---
+
+### 3. Y-Axis: Impact Metrics (`1.0` = Benchmark Average)
+You can switch between two completely different impact baselines:
+
+* **Option A — Global FWCI (World Benchmark):**
+  * **Uses OpenAlex's pre-computed paper-level `FWCI`:** Each paper's citations (over its publication year + 3 following years) are divided by the global mean citations of all works in OpenAlex sharing the **same Subfield + Publication Year + Document Type**.
+  * **What `1.0` means:** The worldwide average for that subfield, year, and document type.
+  * **Effect:** If you analyze an elite portfolio (e.g., *Wiley Advanced* journals), most or all titles will appear in the **top half (`> 1.0`)** because they outperform the global scientific average.
+
+* **Option B — Dataset-Relative Impact (Internal Portfolio Benchmark — Does NOT use FWCI):**
+  * **Ignores Global FWCI completely.** Instead, it takes each paper's raw **`CitedByCount`** and divides it by the **mean `CitedByCount` of papers from the same publication year *inside your downloaded dataset only***.
+  * **What `1.0` means:** The internal average of your specific query/portfolio for that year.
+  * **Effect:** Forces internal differentiation inside homogeneous or elite portfolios—flagship titles sit above `1.0` (top half), while newer or broader sister journals may fall below `1.0` into *Question Marks* or *Niche* relative to their sibling titles.
+
+---
+
+### 4. What Happens When You Change `Group by`?
+* Switching **Group by** (`PrimaryTopic`, `Subfield`, `JournalOrVenue`, etc.) **does not re-fetch data** from OpenAlex.
+* **If `Global FWCI` is selected:** Every paper keeps its global Subfield+Year+Type FWCI, and the chart plots the **mean Global FWCI** of the papers in each selected group (e.g., per journal).
+* **If `Dataset-Relative Impact` is selected:** Every paper's year-normalized dataset citation ratio (`CitedByCount / DatasetYearMean`) is averaged across the papers in each selected group.
+
+---
+
+### 5. Editorial Note: Why Journal FWCI Rankings Differ from Journal Impact Factor (JIF)
+When grouping by `JournalOrVenue`, bubbles will **not** always rank in the same order as Clarivate's Journal Impact Factor. This is expected—not a bug—because the two metrics measure fundamentally different things:
+* **Field Normalization vs. Raw Citation Volume:** JIF is unnormalized, so journals skewed toward high-citation fields (e.g., Materials Science, Energy, Nanotechnology) naturally achieve higher raw JIFs than journals with a larger share of Life Sciences or Mathematics. FWCI removes field-size effects by benchmarking every paper against its own **Subfield** baseline.
+* **Denominator & Window Differences:** JIF divides citations in a strict 2-year window by "citable items" only (articles + reviews), whereas Mean FWCI averages across **all indexed document types** over up to a 4-year window (publication year + 3 years).
+* **Very Recent / Incomplete Years:** In the current or most recent publication year, almost all papers globally have `0` citations, making the global subfield baseline tiny (`< 0.1`). A handful of early citations can temporarily inflate single-year FWCI values (`> 10.0`)—for stable journal benchmarking, exclude the current incomplete year and use a multi-year window (e.g., 2–4 years prior).
+                """
+            )
+
+
+
+
+
         st.plotly_chart(fig_bcg, use_container_width=True)
 
         bcg_html = fig_bcg.to_html(include_plotlyjs="cdn", full_html=True)
