@@ -30,10 +30,10 @@
 * **Keyword & Topic Co-occurrence Network:** Builds interactive network graphs (`NetworkX` + `Plotly`) showing how author keywords or OpenAlex topics co-occur across the literature.
 * **Optional OpenAI Synthesis:** Integrates with OpenAI models (using your own API key) to summarize research clusters, identify emerging themes, and synthesize literature landscapes.
 
-### 4. Data Export
+### 5. Data Export
 * Download the full enriched dataset—including reconstructed abstracts, FWCI, citation percentiles, primary/secondary topics, and country codes—as **CSV** or **Excel (`.xlsx`)**.
 
-###...and more
+### 6. ...and more
 
 ---
 ## Planned Features
@@ -43,7 +43,10 @@ In no particular order:
 * temporal trends, new topic detection, burst detection
 * keyword heatmaps
 * preprint analysis, preprint conversion...
-* more AI packages
+* papermill burst pattern, cooc retraction-topic
+* more AI packages and dashboards for AI input
+* scenario dashboards
+* integration with CATALEX and other tools
 * ...more
 
 ---
