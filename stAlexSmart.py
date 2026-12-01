@@ -1,4 +1,6 @@
 
+# stAlexSmart_PRO_PUB_BCG2.py
+
 ### pub year vs impact year!!!
 ## add epoch comparison in catalex ? 
 
