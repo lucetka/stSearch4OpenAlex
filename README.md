@@ -38,6 +38,9 @@
 ---
 ## Planned Features
 In no particular order:
+* descriptive analysis/viz for each BCG quadrant
+* comparison mode
+* journal centricmode
 * geographic analysis, collaborations, choropleth world maps and top-country rankings
 * institution analytics
 * temporal trends, new topic detection, burst detection
