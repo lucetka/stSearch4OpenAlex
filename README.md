@@ -39,8 +39,9 @@
 ## Planned Features
 In no particular order:
 * descriptive analysis/viz for each BCG quadrant
+* add simply impact instead of FWCI to y axis choice?
 * comparison mode
-* journal centricmode
+* journal-centricmode
 * geographic analysis, collaborations, choropleth world maps and top-country rankings
 * institution analytics
 * temporal trends, new topic detection, burst detection
