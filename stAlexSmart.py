@@ -1,3 +1,4 @@
+# stAlexSmartest.py -- with head-to-head comparison mode with limited options; beta
 
 # with domain, field (NIGHT project), then with added sample^clear button, with added toggle for preprints source
 
@@ -234,6 +235,136 @@ def fetch_all_subfields(api_key: str = "", mailto: str = "") -> pd.DataFrame:
 # ----------------------------
 # Helpers
 # ----------------------------
+
+def build_diverging_comparison_chart(
+    df: pd.DataFrame,
+    group_col: str = "PrimaryTopic",
+    compare_col: str = "JournalOrVenue",
+    val_a: str = "",
+    val_b: str = "",
+    stack_col: str = "WorkType",
+    mode: str = "100% Stacked (Proportion)",  # or "Absolute Counts"
+    top_n: int = 25,
+    min_total: int = 5,
+):
+
+    import plotly.graph_objects as pgo  # <-- Adding this line to avoid collision with the 'go' button
+
+    if df is None or df.empty:
+        return None, pd.DataFrame()
+
+    work = df[[group_col, compare_col, stack_col]].copy()
+    work[group_col] = work[group_col].fillna("(Unknown)").astype(str)
+    work[compare_col] = work[compare_col].fillna("(Unknown)").astype(str)
+    work[stack_col] = work[stack_col].fillna("(Unknown)").astype(str)
+
+    # Filter to Cohort A and Cohort B only
+    work = work[work[compare_col].isin([val_a, val_b])]
+    if work.empty:
+        return None, pd.DataFrame()
+
+    # Keep top N groups by combined volume across A and B
+    group_totals = work.groupby(group_col).size()
+    valid_groups = group_totals[group_totals >= min_total].sort_values(ascending=False).head(top_n).index
+    work = work[work[group_col].isin(valid_groups)]
+
+    if work.empty:
+        return None, pd.DataFrame()
+
+    # Aggregate counts per (Group, Cohort, StackCategory)
+    agg = work.groupby([group_col, compare_col, stack_col]).size().reset_index(name="Count")
+
+    # Compute % within each (Group, Cohort) bar
+    bar_totals = agg.groupby([group_col, compare_col])["Count"].transform("sum")
+    agg["Pct"] = (agg["Count"] / bar_totals) * 100.0
+
+    # Order Y-axis by total combined papers (largest at top)
+    y_order = (
+        agg.groupby(group_col)["Count"]
+        .sum()
+        .sort_values(ascending=True)
+        .index.tolist()
+    )
+
+    val_col = "Pct" if mode.startswith("100%") else "Count"
+    # Negate Cohort A so it plots to the left of 0
+    agg["PlotVal"] = np.where(agg[compare_col] == val_a, -agg[val_col], agg[val_col])
+
+    fig = pgo.Figure()
+    stack_categories = sorted(agg[stack_col].unique())
+    colors = px.colors.qualitative.Set2
+
+    for idx, cat in enumerate(stack_categories):
+        color = colors[idx % len(colors)]
+        for cohort, side_label in [(val_a, "Left"), (val_b, "Right")]:
+            sub = agg[(agg[stack_col] == cat) & (agg[compare_col] == cohort)]
+            if sub.empty:
+                continue
+
+            fig.add_trace(
+                pgo.Bar(
+                    y=sub[group_col],
+                    x=sub["PlotVal"],
+                    name=f"{cat} ({cohort})",
+                    legendgroup=cat,
+                    orientation="h",
+                    marker_color=color,
+                    customdata=np.stack([sub["Count"], sub["Pct"], sub[compare_col]], axis=-1),
+                    hovertemplate=(
+                        "<b>%{y}</b><br>"
+                        f"Category: {cat}<br>"
+                        "Cohort: %{customdata[2]}<br>"
+                        "Papers: %{customdata[0]} (%{customdata[1]:.1f}%)<extra></extra>"
+                    ),
+                )
+            )
+
+    # Format X-axis ticks as positive numbers on both sides
+    if mode.startswith("100%"):
+        tick_vals = [-100, -75, -50, -25, 0, 25, 50, 75, 100]
+        tick_text = ["100%", "75%", "50%", "25%", "0%", "25%", "50%", "75%", "100%"]
+        x_range = [-105, 105]
+    else:
+        max_bar = agg.groupby([group_col, compare_col])["Count"].sum().max()
+        step = max(1, int(np.ceil(max_bar / 4)))
+        pos_ticks = list(range(0, int(max_bar) + step + 1, step))
+        tick_vals = [-x for x in reversed(pos_ticks[1:])] + pos_ticks
+        tick_text = [str(abs(x)) for x in tick_vals]
+        x_range = [-max_bar * 1.1, max_bar * 1.1]
+
+    fig.update_layout(
+        barmode="relative",
+        title=f"<b>← {val_a}</b> &nbsp;&nbsp;|&nbsp;&nbsp; <b>{val_b} →</b><br><sup>Grouped by {group_col} | Stacked by {stack_col} ({mode})</sup>",
+        xaxis=dict(
+            title=mode,
+            tickvals=tick_vals,
+            ticktext=tick_text,
+            range=x_range,
+            zeroline=True,
+            zerolinewidth=2,
+            zerolinecolor="black",
+        ),
+        yaxis=dict(
+            title=group_col,
+            categoryorder="array",
+            categoryarray=y_order,
+        ),
+        height=max(550, 32 * len(y_order) + 150),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        margin=dict(l=260, r=40, t=100, b=50),
+    )
+
+    # Clean summary pivot table for export/inspection
+    piv = agg.pivot_table(
+        index=group_col,
+        columns=[compare_col, stack_col],
+        values=["Count", "Pct"],
+        fill_value=0,
+    )
+    return fig, piv
+
+
+
 
 def save_country_labels():
             st.session_state.country_labels_saved = st.session_state._country_labels
@@ -1654,8 +1785,9 @@ def commissioning_run(
     support_df = pd.DataFrame(support_rows)
     return topics_df, support_df, raw
 
-st.set_page_config(page_title="Lucie's OpenAlex Sandbox (Concotion ⚗️)", layout="wide")
+st.set_page_config(page_title="Lucie's OpenAlex Sandbox (Concoction ⚗️)", layout="wide")
 st.title("Lucie's Enriched Alex Concoction ⚗️")
+st.caption("--version with Neville's Review proportion per topic idea--")
 #st.warning(
 #    "🚦 **Usage note:** This app is a draft for exploration and prototyping. "
 #    "Please avoid fetching tens of thousands of records in one go without an API key. We do not want to get blocked."
@@ -2392,12 +2524,13 @@ if df is None or df.empty:
 
 
 # --- REFACTORED WORKSPACE NAVIGATION TABS ---
-tab_preview, tab_growth, tab_impact, tab_bcg, tab_enrichment, tab_lexical, tab_mesh, tab_report, tab_chatgpt, tab_commissioning, tab_copilot, tab_download = st.tabs([
+tab_preview, tab_growth, tab_impact, tab_bcg, tab_enrichment, tab_compare, tab_lexical, tab_mesh, tab_report, tab_chatgpt, tab_commissioning, tab_copilot, tab_download = st.tabs([
     "📄 Loaded data",
     "🌱 Topics growth",
     "💥 Impact",
     "🎯 'BCG-Style' Matrix",
     "📊 Enrichment bubbles",
+    "⚖️ Head-to-Head",
     "🧭 Lexical Mapping (legacy)",      
     "🕸️ Community Mesh",       
     "📋 Report",
@@ -2936,6 +3069,70 @@ with tab_enrichment:
                     "parameters": {"Color metric": enrichment_method, "Grouping": group_col, "X axis": f"{metric_agg} {metric_col}", "Publication years": selected_year if selected_year is not None else "all-years", "Enrichment field": target_col, "Target": target_value, "Minimum group size": int(min_group_size)}
                 })
                 st.success("Enrichment bubble chart added to the report.")
+
+
+with tab_compare:
+    st.subheader("⚖️ Head-to-Head Cohort Comparison")
+    st.caption("Compare two journals, countries, or time periods side-by-side across topics.")
+
+    # Optional: Create a quick Epoch column on the fly so you can also compare Year Window A vs B!
+    comp_df = df.copy()
+    if "PublicationYear" in comp_df.columns:
+        comp_df["PublicationYearStr"] = comp_df["PublicationYear"].fillna("Unknown").astype(str)
+
+    cat_cols = [c for c in ["JournalOrVenue", "Country", "CorrespondingAuthorCountry", "PublicationYearStr", "Subfield", "Field", "Domain"] if c in comp_df.columns]
+    group_cols = [c for c in ["PrimaryTopic", "Subfield", "Field", "Domain", "JournalOrVenue"] if c in comp_df.columns]
+    stack_cols = [c for c in ["WorkType", "IsTop10Pct", "PublicationYearStr"] if c in comp_df.columns]
+
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        compare_col = st.selectbox("1. Dimension to compare", options=cat_cols, index=0, key="cmp_col")
+    
+    cohort_options = _ordered_value_options(comp_df[compare_col], max_values=200)
+    with c2:
+        val_a = st.selectbox("Cohort A (Left side)", options=cohort_options, index=0 if len(cohort_options) > 0 else None, key="cmp_a")
+    with c3:
+        val_b = st.selectbox("Cohort B (Right side)", options=cohort_options, index=1 if len(cohort_options) > 1 else 0, key="cmp_b")
+
+    c4, c5, c6, c7 = st.columns(4)
+    with c4:
+        group_col = st.selectbox("2. Y-axis grouping", options=group_cols, index=0, key="cmp_grp")
+    with c5:
+        stack_col = st.selectbox("3. Bar breakdown (stack)", options=stack_cols, index=0, key="cmp_stk")
+    with c6:
+        scale_mode = st.selectbox("4. X-axis scale", options=["100% Stacked (Proportion)", "Absolute Counts"], index=0, key="cmp_mode")
+    with c7:
+        top_n_cmp = st.number_input("Max Y-axis groups", min_value=5, max_value=100, value=25, step=5, key="cmp_topn")
+
+    if val_a and val_b and val_a != val_b:
+        fig_cmp, tbl_cmp = build_diverging_comparison_chart(
+            df=comp_df,
+            group_col=group_col,
+            compare_col=compare_col,
+            val_a=val_a,
+            val_b=val_b,
+            stack_col=stack_col,
+            mode=scale_mode,
+            top_n=int(top_n_cmp),
+        )
+        if fig_cmp is not None:
+            st.plotly_chart(fig_cmp, use_container_width=True)
+            
+            cmp_html = fig_cmp.to_html(include_plotlyjs="cdn", full_html=True)
+            st.download_button(
+                "⬇ Download comparison chart (HTML)",
+                data=cmp_html.encode("utf-8"),
+                file_name=f"compare_{val_a}_vs_{val_b}.html",
+                mime="text/html",
+            )
+            st.dataframe(tbl_cmp, use_container_width=True)
+        else:
+            st.info("Not enough overlapping data for those two cohorts.")
+    else:
+        st.info("Select two different values for Cohort A and Cohort B.")
+
+
+
 
 # ----------------------------------------------------
 # NEW INTERACTIVE WORKSPACE: LEXICAL CLUSTERING MAPS
