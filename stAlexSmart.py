@@ -1,5 +1,12 @@
 
-# stAlexSmart_PRO_PUB_BCG2.py
+# with domain, field (NIGHT project), then with added sample^clear button, with added toggle for preprints source
+
+# add authors and emails to export
+# change BCG to proper BCG growth vs growth
+
+# Colour =ImpactSlope. This is very specifically the OLS linear-regression slope
+# of the yearly mean FWCI across the selected years. It uses all years that have impact observations,
+#  and units are FWCI points per year
 
 ### pub year vs impact year!!!
 ## add epoch comparison in catalex ? 
@@ -120,6 +127,7 @@ import pandas as pd
 import requests
 import streamlit as st
 import plotly.express as px
+from pathlib import Path
 
 WORKS_URL = "https://api.openalex.org/works"
 SOURCES_URL = "https://api.openalex.org/sources"
@@ -620,7 +628,7 @@ def build_bcg_portfolio_chart(
         hover_name="Topic",
         text="Topic",
         size_max=48,
-        color_continuous_scale="RdBu",
+        color_continuous_scale="Viridis",
         color_continuous_midpoint=0,
         hover_data={
             "Papers": True,
@@ -650,10 +658,10 @@ def build_bcg_portfolio_chart(
     x_min, x_max = min(res[growth_metric].min(), x_mid), max(res[growth_metric].max(), x_mid)
     y_min, y_max = min(res[y_col].min(), y_mid), max(res[y_col].max(), y_mid)
     annotations = [
-        dict(x=x_max, y=y_max, text="<b>STARS</b><br>(High Growth + High Impact)", showarrow=False, xanchor="right", yanchor="top", font=dict(color="green", size=11)),
-        dict(x=x_min, y=y_max, text="<b>IMPACT PILLARS</b><br><b>(analogy to CASH COWS in financials)</b><br>(Declining Share + High Impact)", showarrow=False, xanchor="left", yanchor="top", font=dict(color="steelblue", size=11)),
-        dict(x=x_max, y=y_min, text="<b>EMERGING / QUESTION MARKS</b><br>(High Growth + Lower Impact)", showarrow=False, xanchor="right", yanchor="bottom", font=dict(color="darkorange", size=11)),
-        dict(x=x_min, y=y_min, text="<b>MATURE / NICHE</b><br>(Declining Share + Lower Impact)", showarrow=False, xanchor="left", yanchor="bottom", font=dict(color="gray", size=11)),
+        dict(x=x_max, y=y_max, text="<b>STARS</b><br>(High Growth + High Relative Citation Impact)", showarrow=False, xanchor="right", yanchor="top", font=dict(color="green", size=11)),
+        dict(x=x_min, y=y_max, text="<b>IMPACT PILLARS</b><br><b>(analogy to CASH COWS in financials)</b><br>(Declining Share + High Relative Citation Impact)", showarrow=False, xanchor="left", yanchor="top", font=dict(color="steelblue", size=11)),
+        dict(x=x_max, y=y_min, text="<b>EMERGING / QUESTION MARKS</b><br>(High Growth + Lower Relative Citation Impact)", showarrow=False, xanchor="right", yanchor="bottom", font=dict(color="darkorange", size=11)),
+        dict(x=x_min, y=y_min, text="<b>MATURE / NICHE</b><br>(Declining Share + Lower Relative Citation Impact)", showarrow=False, xanchor="left", yanchor="bottom", font=dict(color="gray", size=11)),
     ]
     fig.update_layout(annotations=annotations, height=640, showlegend=False, coloraxis_colorbar=dict(title="Impact trend<br>(slope / yr)"))
     return fig, res
@@ -990,6 +998,8 @@ def build_works_params(
     require_abstract: bool = True,
     require_doi: bool = True,
     include_xpac: bool = True,
+    only_preprint_repo: bool = False,
+    only_submitted_version: bool = False,
     page: Optional[int] = None,
 ) -> Dict[str, Any]:
 
@@ -998,6 +1008,11 @@ def build_works_params(
         filters.append("has_doi:true")
     if require_abstract:
         filters.append("has_abstract:true")
+    if only_preprint_repo:
+        filters.append("primary_location.source.is_preprint_repository:true")
+    if only_submitted_version:
+        filters.append("primary_location.version:submittedVersion")
+
     
     # publication_year filtering (GUI-consistent)
     if year_from is not None and year_to is not None:
@@ -1102,6 +1117,8 @@ def fetch_works(
     subfield_ids: Optional[List[str]] = None,
     primary_topic_ids: Optional[List[str]] = None,
     work_types: Optional[List[str]] = None,
+    only_preprint_repo: bool = False,
+    only_submitted_version: bool = False,
     countries: Optional[List[str]] = None,
     require_abstract: bool = True,
     require_doi: bool = True,
@@ -1144,6 +1161,8 @@ def fetch_works(
             subfield_ids=subfield_ids,
             primary_topic_ids=primary_topic_ids,
             work_types=work_types,
+            only_preprint_repo=only_preprint_repo,
+            only_submitted_version=only_submitted_version,
             countries=countries,
             publisher_ids=publisher_ids,
             require_abstract=require_abstract,
@@ -1664,15 +1683,51 @@ with st.expander("Warnings and known issues:"):
         "One known issue is that OpenAlex sometimes classifies Meeting Abstracts as articles.⚠️ "
     )
 
+# Initialize the bundled demo dataset once per user session.
+# Downstream code continues to use the existing st.session_state.df pathway.
+if "df" not in st.session_state:
+    st.session_state.df = None
+if "dataset_origin" not in st.session_state:
+    st.session_state.dataset_origin = None
+if "sample_dismissed" not in st.session_state:
+    st.session_state.sample_dismissed = False
+if "data_source_choice" not in st.session_state:
+    st.session_state.data_source_choice = "Use loaded data"
+if "country_labels_saved" not in st.session_state:
+    st.session_state.country_labels_saved = []
+
+if st.session_state.df is None and not st.session_state.sample_dismissed:
+    sample_path = Path(__file__).resolve().parent / "sample_dataset.csv"
+    if sample_path.exists():
+        try:
+            st.session_state.df = pd.read_csv(sample_path, low_memory=False)
+            st.session_state.dataset_origin = "sample"
+            st.session_state.data_source_choice = "Use loaded data"
+        except Exception as e:
+            st.warning(f"Demo dataset could not be loaded: {e}")
+
 with st.sidebar:
     st.header("Inputs")
 
     data_source = st.radio(
         "Data source",
         ["Fetch from OpenAlex", "Upload CSV", "Use loaded data"],
-        index=0,
+        key="data_source_choice",
         help="Upload mode loads a previously exported CSV and does not apply OpenAlex search filters (by design)."
     )
+
+    if st.session_state.dataset_origin == "sample" and st.session_state.df is not None:
+        st.info(
+            f"Demo dataset loaded: {len(st.session_state.df):,} rows. "
+            "Explore the app, upload your own CSV, or clear the demo data to start fresh."
+        )
+        
+        if st.button("Clear demo dataset", key="clear_demo_dataset"):
+            st.session_state.df = None
+            st.session_state.dataset_origin = None
+            st.session_state.sample_dismissed = True
+            st.rerun()
+            
 
     st.subheader("API (optional)")
     api_key = st.text_input("OpenAlex API key (optional)", value="", type="password")
@@ -1715,6 +1770,19 @@ with st.sidebar:
             default=["article"],  # ✅ keeps reviews OUT by default
             key="work_types"
         )
+
+        st.markdown("**Preprint filters**")
+        only_preprint_repo = st.checkbox(
+            "Primary source is preprint repository",
+            value=False,
+            help="Filters by primary_location.source.is_preprint_repository:true (arXiv, bioRxiv, Preprints.org, Research Square, SSRN, etc.).",
+        )
+        only_submitted_version = st.checkbox(
+            "Primary version is submittedVersion only",
+            value=False,
+            help="Filters by primary_location.version:submittedVersion to exclude accepted or published versions. Note: may exclude preprints where the server left version blank.",
+        )
+
 
         st.markdown("### Country filter")
 
@@ -2217,8 +2285,6 @@ with st.sidebar:
         #    st.warning("⚠️ Basket contains topics but filter NOT applied")
 
 # Session storage
-if "df" not in st.session_state:
-    st.session_state.df = None
 if "report_items" not in st.session_state:
     st.session_state.report_items = []
 
@@ -2227,6 +2293,8 @@ if data_source == "Upload CSV" and uploaded_file is not None:
     try:
         df_up = pd.read_csv(uploaded_file, low_memory=False)
         st.session_state.df = df_up
+        st.session_state.dataset_origin = "upload"
+        st.session_state.sample_dismissed = True
         st.success(f"Loaded uploaded CSV with {len(df_up):,} rows")
     except Exception as e:
         st.session_state.df = None
@@ -2269,6 +2337,8 @@ if data_source == "Fetch from OpenAlex" and 'go' in globals() and go:
                 max_embed_rows=int(max_embed_rows),
                 s2_sleep_s=float(s2_sleep_s),
                 work_types=work_types,          # ✅ ADDED
+                only_preprint_repo=only_preprint_repo,
+                only_submitted_version=only_submitted_version,
                 #country_mode=country_mode,
                 countries=countries,             # ✅ ADDED
                 publisher_ids=publisher_ids # ✅ ADDED NEW in PUB
@@ -2282,6 +2352,8 @@ if data_source == "Fetch from OpenAlex" and 'go' in globals() and go:
                     df = add_citations_by_year_columns(df, years, src_col="CountsByYear", drop_src=True)
 
         st.session_state.df = df
+        st.session_state.dataset_origin = "openalex"
+        st.session_state.sample_dismissed = True
         status.success(f"Done. Collected {len(df):,} rows.")
         st.success(f"✅ You have used ~{st.session_state['user_credits']} credits in this session")
         
@@ -2590,7 +2662,7 @@ with tab_impact:
 
 with tab_bcg:
     st.subheader("Strategic Topic/Portfolio Matrix ('BCG-style' Quadrants)")
-    st.caption("Bubble size = number of papers. X = growth metric over selected years. Y = impact level. Color = impact trajectory (blue = rising, red = falling).")
+    st.caption("Bubble size = number of papers. X = growth metric over selected years. Y = impact level. Color = impact trajectory (yellow = rising, purple/blue = falling).")
 
     ys_valid = pd.to_numeric(df["PublicationYear"], errors="coerce").dropna().astype(int)
     y_min_bcg, y_max_bcg = (int(ys_valid.min()), int(ys_valid.max())) if not ys_valid.empty else (2023, 2025)
@@ -2677,11 +2749,15 @@ You can switch between two completely different impact baselines:
 
 ---
 
-### 5. Editorial Note: Why Journal FWCI Rankings Differ from Journal Impact Factor (JIF)
-When grouping by `JournalOrVenue`, bubbles will **not** always rank in the same order as Clarivate's Journal Impact Factor. This is expected—not a bug—because the two metrics measure fundamentally different things:
-* **Field Normalization vs. Raw Citation Volume:** JIF is unnormalized, so journals skewed toward high-citation fields (e.g., Materials Science, Energy, Nanotechnology) naturally achieve higher raw JIFs than journals with a larger share of Life Sciences or Mathematics. FWCI removes field-size effects by benchmarking every paper against its own **Subfield** baseline.
-* **Denominator & Window Differences:** JIF divides citations in a strict 2-year window by "citable items" only (articles + reviews), whereas Mean FWCI averages across **all indexed document types** over up to a 4-year window (publication year + 3 years).
-* **Very Recent / Incomplete Years:** In the current or most recent publication year, almost all papers globally have `0` citations, making the global subfield baseline tiny (`< 0.1`). A handful of early citations can temporarily inflate single-year FWCI values (`> 10.0`)—for stable journal benchmarking, exclude the current incomplete year and use a multi-year window (e.g., 2–4 years prior).
+### 5. Editorial Note: Relative Citation Impact is NOT Journal Impact Factor (JIF)
+When `Global FWCI` is selected, the vertical axis shows **relative citation performance**, not a substitute for Journal Impact Factor. A high position on the y-axis does **not** mean that a journal has a high JIF; it means that the publications in the selected dataset are cited strongly relative to the citation performance expected for comparable publications.
+
+This distinction matters especially when grouping by `JournalOrVenue`: bubbles can rank very differently from Clarivate's Journal Impact Factor, and that is expected rather than a bug.
+* **FWCI is field-normalized:** Each publication is evaluated relative to its OpenAlex field/year/type benchmark. `FWCI = 1.0` represents expected/world-average relative performance for comparable publications; `FWCI = 2.0` means approximately twice that expected citation impact. A journal can therefore achieve a high mean FWCI by publishing papers that substantially outperform expectations within their respective research areas, even when its JIF is lower than another journal's.
+* **JIF is a journal-level raw citation metric:** Journal Impact Factor is not field-normalized. Journals concentrated in fields with different citation densities can therefore have different JIFs even when their publications have similar relative performance within their fields.
+* **Different denominators and citation windows:** JIF uses Clarivate's defined JIF citation window and denominator of citable items, whereas Mean FWCI here averages the paper-level OpenAlex FWCI values available in the selected dataset. The two numbers should not be expected to match or rank journals identically.
+* **How to interpret the quadrants:** `High Relative Citation Impact` means above the FWCI reference line of `1.0`; `Lower Relative Citation Impact` means below it. Read this as performance relative to expected citation impact, not as `high-IF` versus `low-IF`.
+* **Very recent / incomplete years:** Relative citation measures for very recent publications can be volatile because papers have had little time to accumulate citations. For more stable journal comparisons, exclude the current incomplete year and use a multi-year window where possible.
                 """
             )
 
